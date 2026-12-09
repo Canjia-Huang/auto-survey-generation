@@ -25,7 +25,11 @@ else:
     print(f"未找到 {RESEARCHERS_PATH}，将跳过作者主页链接生成。")
 
 REPO_PATH = ROOT_DIR / "database"
-PAPERS_DIR = REPO_PATH / CONFIG.get("database_repo_papers_dir")
+# 支持多个论文目录：优先 database_repo_papers_dirs（列表），兼容旧的 database_repo_papers_dir（字符串）
+_papers_dirs = CONFIG.get("database_repo_papers_dirs") or [CONFIG.get("database_repo_papers_dir", "PaperNote/papers")]
+if isinstance(_papers_dirs, str):
+    _papers_dirs = [_papers_dirs]
+PAPERS_DIRS = [REPO_PATH / d for d in _papers_dirs]
 IMG_SRC_DIR = REPO_PATH / CONFIG.get("database_repo_img_dir")
 IMG_DEST_DIR = ROOT_DIR / ".img"
 README_PATH = ROOT_DIR / "README.md"
@@ -34,7 +38,8 @@ JSON_OUTPUT = ROOT_DIR / "extracted_papers.json"
 print("SCRIPT_DIR: ", SCRIPT_DIR)
 print("ROOT_DIR: ", ROOT_DIR)
 print("REPO_PATH: ", REPO_PATH)
-print("PAPERS_DIR: ", PAPERS_DIR)
+for _d in PAPERS_DIRS:
+    print("PAPERS_DIR: ", _d)
 print("IMG_SRC_DIR: ", IMG_SRC_DIR)
 print("IMG_DEST_DIR: ", IMG_DEST_DIR)
 print("README_PATH: ", README_PATH)
@@ -106,11 +111,21 @@ def process_md_files():
     # 从配置中读取过滤关键字
     target_tag = CONFIG.get("filter_tag", "").lower()
 
-    if not PAPERS_DIR.exists():
-        print(f"目录不存在: {PAPERS_DIR}")
-        return results
+    # 收集所有论文目录下的 md 文件；同名文件以靠前的目录为准（papers 优先于 to-read）
+    md_files = []
+    seen_names = set()
+    for papers_dir in PAPERS_DIRS:
+        if not papers_dir.exists():
+            print(f"⚠️ 目录不存在，跳过: {papers_dir}")
+            continue
+        for md_file in papers_dir.rglob("*.md"):
+            if md_file.name in seen_names:
+                print(f"⚠️ 跳过重名文件（{md_file.name} 已在靠前的目录中收录）: {md_file}")
+                continue
+            seen_names.add(md_file.name)
+            md_files.append(md_file)
 
-    for md_file in PAPERS_DIR.rglob("*.md"):
+    for md_file in md_files:
         try:
             post = frontmatter.load(md_file)
             metadata = post.metadata
